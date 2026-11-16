@@ -3964,10 +3964,15 @@ function renderAvansSahipListesi() {
     const sb = parseInt((b.daireNo || '').replace(/\D/g, '')) || 0;
     return sa - sb;
   });
+  // Tam ödeme kontrolü (kısmi ödeyen "ödedi" sayılmaz, raporla tutarlı)
+  const tamOdedi = s => {
+    const o = odemeler[s.id];
+    return !!(o && o.odendi && ((Number(o.tutar) || 0) + 0.005 >= avansSahipBeklenen(d, s.id)));
+  };
   if (avansFiltre === 'paid') {
-    liste = liste.filter(s => odemeler[s.id] && odemeler[s.id].odendi);
+    liste = liste.filter(tamOdedi);
   } else if (avansFiltre === 'unpaid') {
-    liste = liste.filter(s => !odemeler[s.id] || !odemeler[s.id].odendi);
+    liste = liste.filter(s => !tamOdedi(s));
   }
 
   if (liste.length === 0) {
@@ -3977,21 +3982,27 @@ function renderAvansSahipListesi() {
 
   document.getElementById('avans-sahip-listesi').innerHTML = liste.map(s => {
     const o = odemeler[s.id];
-    const odendi = o && o.odendi;
     const beklenen = avansSahipBeklenen(d, s.id);
+    const odenen = o ? (Number(o.tutar) || 0) : 0;
+    const tamOdendi = o && o.odendi && (odenen + 0.005 >= beklenen);   // tam ödedi
+    const kismiOdendi = o && o.odendi && !tamOdendi;                   // ödedi ama eksik
     const fotoStyle = s.foto ? `background-image:url('${s.foto}');` : '';
     const fotoIcerik = s.foto ? '' : '👤';
-    let durum, durumClass;
-    if (odendi) {
+    let durum, durumClass, detay;
+    if (tamOdendi) {
       durum = `<span class="badge exempt" style="background:#d6f0de;color:#1f8a4c;">✓ ÖDENDİ</span>`;
       durumClass = 'exempt';
+      detay = `<div class="daire-meta">${fmtTL(o.tutar)} · ${fmtTarih(o.tarih)}</div>`;
+    } else if (kismiOdendi) {
+      const kalan = beklenen - odenen;
+      durum = `<span class="badge" style="background:#fde8c8;color:#a86a00;">◐ KISMİ ÖDENDİ</span>`;
+      durumClass = 'partial';
+      detay = `<div class="daire-meta">${fmtTL(odenen)} / ${fmtTL(beklenen)} · eksik ${fmtTL(kalan)} · ${fmtTarih(o.tarih)}</div>`;
     } else {
       durum = `<span class="badge" style="background:#fadcdc;color:#c43e3e;">BEKLİYOR</span>`;
-      durumClass = 'partial';
+      durumClass = 'unpaid';
+      detay = `<div class="daire-meta">Beklenen: ${fmtTL(beklenen)}</div>`;
     }
-    const detay = odendi
-      ? `<div class="daire-meta">${fmtTL(o.tutar)} · ${fmtTarih(o.tarih)}</div>`
-      : `<div class="daire-meta">Beklenen: ${fmtTL(beklenen)}</div>`;
     return `
       <div class="daire-item ${durumClass}" onclick="openAvansOdemeModal('${s.id}')">
         <div class="daire-foto-mini" style="${fotoStyle}">${fotoIcerik}</div>
