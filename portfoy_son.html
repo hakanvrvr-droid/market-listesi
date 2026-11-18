@@ -264,6 +264,8 @@ const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+p2(d.getMonth(
 const parseD=s=>{const a=s.split('-').map(Number);return new Date(a[0],a[1]-1,a[2],12);};
 const validD=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')&&!isNaN(parseD(s));
 const fmtD=s=>s?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4):'';
+const DAYS=['Pazar','Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi'];
+const fmtDW=s=>s?fmtD(s)+' '+DAYS[new Date(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10)).getDay()]:'';
 const addDays=(s,n)=>{const d=parseD(s);d.setDate(d.getDate()+n);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());};
 const diffDays=(a,b)=>Math.round((parseD(b)-parseD(a))/864e5);
 
@@ -474,7 +476,7 @@ function viewHome(){
     <p class="small">Tutarlar ₺ cinsinden. Vadeli kazanç, açık vadeli hesapların vade sonu değeri ile bağlanan tutar farkıdır. Altın ve döviz kâr/zararı güncel fiyat ile alış tutarı farkıdır.</p></section>`;
   const soon=activeDeps().filter(d=>!isDue(d)).sort(byEnd).slice(0,4);
   if(soon.length)h+=`<section class="card"><h2>Yaklaşan vadeler</h2><ul class="up">${soon.map(d=>`<li>
-      <div class="l"><b>${esc(d.bank)}</b><span class="small">${who(d.owner)} · ${fmtD(d.endDate)}</span></div>
+      <div class="l"><b>${esc(d.bank)}</b><span class="small">${who(d.owner)} · ${fmtDW(d.endDate)}</span></div>
       <div class="r"><b class="num">${money(d.maturity,d.cur,0)}</b>${dueChip(d)}</div></li>`).join('')}</ul></section>`;
   return h;
 }
@@ -616,7 +618,7 @@ function repHome(){
   const due=activeDeps().filter(isDue).sort(byEnd);
   if(due.length){t+='\n*Vadesi dolanlar*\n';for(const d of due)t+='• '+d.bank+' ('+nm(d.owner)+'): '+money(d.maturity,d.cur,0)+' · '+dueText(d)+'\n';}
   const soon=activeDeps().filter(d=>!isDue(d)).sort(byEnd).slice(0,4);
-  if(soon.length){t+='\n*Yaklaşan vadeler*\n';for(const d of soon)t+='• '+fmtD(d.endDate)+' · '+d.bank+' ('+nm(d.owner)+'): '+money(d.maturity,d.cur,0)+' · '+dueText(d)+'\n';}
+  if(soon.length){t+='\n*Yaklaşan vadeler*\n';for(const d of soon)t+='• '+fmtDW(d.endDate)+' · '+d.bank+' ('+nm(d.owner)+'): '+money(d.maturity,d.cur,0)+' · '+dueText(d)+'\n';}
   return (t+repMissing(T)).trim();
 }
 function repDeposits(){
@@ -1163,7 +1165,7 @@ function specHome(){
     total:['Toplam kâr/zarar'].concat(OW.map(o=>signed(S3[o].totalPL)),[signed(T.totalPL)])});
   const due=activeDeps().filter(isDue).sort(byEnd),soon=activeDeps().filter(d=>!isDue(d)).sort(byEnd).slice(0,4);
   if(due.length||soon.length)sp.blocks.push({type:'table',title:'Vadeler',cols:[{h:'Banka'},{h:'Kişi',a:'left'},{h:'Vade'},{h:'Vade sonu değeri',tone:'green'},{h:'Durum',a:'left'}],
-    rows:due.concat(soon).map(d=>({k:isDue(d)?'bad':undefined,c:[d.bank,nm(d.owner),fmtD(d.endDate),mA(d.maturity,d.cur),{t:cap(dueText(d)),c:isDue(d)?'neg':'mut'}]}))});
+    rows:due.concat(soon).map(d=>({k:isDue(d)?'bad':undefined,c:[d.bank,nm(d.owner),fmtDW(d.endDate),mA(d.maturity,d.cur),{t:cap(dueText(d)),c:isDue(d)?'neg':'mut'}]}))});
   if(T.missing.size)sp.foot.push('Not: '+[...T.missing].join(', ')+' kuru girilmediği için bu dövizdeki vadeli hesaplar ve nakit toplama dahil değil.');
   return sp;
 }
