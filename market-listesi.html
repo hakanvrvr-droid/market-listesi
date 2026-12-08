@@ -459,6 +459,7 @@
     <div></div>
   </div>
   <div id="items-container"></div>
+  <button type="button" id="share-btn" style="background:#25d366; margin-top:12px;">📱 WhatsApp Gönder</button>
 </div>
 
 <div class="card" id="report-card">
@@ -584,6 +585,7 @@
 
   // Görünüm modu: false = sadece işaretsizler, true = hepsi (gizliler dahil)
   let showHidden = false;
+  let currentVisible = []; // Ekranda o an görünen öğeler (paylaşım görseli için)
 
   function render() {
     // Hangi öğeler gösterilecek?
@@ -614,6 +616,7 @@
       filtered = filtered.filter(i => !i.done);
     }
     const hiddenCount = totalCount - filtered.length;
+    currentVisible = filtered.slice();
 
     // Başlık
     if (selectedDates.length === 0) {
@@ -1112,6 +1115,171 @@
       selectedDatesEl.appendChild(clearBtn);
     }
   }
+
+  // ========== WHATSAPP GÖRSEL PAYLAŞIM ==========
+
+  const DAY_NAMES = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+  function fmtDate(iso) {
+    const d = new Date(iso + "T00:00:00");
+    return d.getDate() + "/" + (d.getMonth() + 1) + " " + DAY_NAMES[d.getDay()];
+  }
+
+  // Listeyi canvas ile PNG görseline çevirir → Promise<Blob>
+  function buildListImage(items) {
+    const W = 900, PAD = 36, FS = 34, LH = 42, ROW_PAD = 16;
+    const FONT = "700 " + FS + "px -apple-system, Helvetica, Arial, sans-serif";
+    const colW = (W - PAD * 2 - 24) / 2;
+    const measure = document.createElement("canvas").getContext("2d");
+    measure.font = FONT;
+
+    function wrap(text, maxW) {
+      const words = text.split(" ");
+      const lines = [];
+      let cur = "";
+      words.forEach(w => {
+        const t = cur ? cur + " " + w : w;
+        if (measure.measureText(t).width <= maxW || !cur) cur = t;
+        else { lines.push(cur); cur = w; }
+      });
+      if (cur) lines.push(cur);
+      return lines;
+    }
+
+    const multiDay = new Set(items.map(i => i.date)).size > 1;
+    const rows = [];
+    let lastDate = "";
+    items.forEach(it => {
+      if (multiDay && it.date !== lastDate) {
+        lastDate = it.date;
+        rows.push({ type: "date", label: fmtDate(it.date), h: 56 });
+      }
+      const t = wrap((it.text || "").toLocaleUpperCase("tr"), colW);
+      const m = wrap((it.market || "—").toLocaleUpperCase("tr"), colW);
+      const h = Math.max(t.length, m.length) * LH + ROW_PAD * 2;
+      rows.push({ type: "item", t, m, h, done: !!it.done });
+    });
+
+    const headerH = 130;
+    const H = headerH + rows.reduce((n, r) => n + r.h, 0) + PAD;
+
+    const c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+
+    // Başlık
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#1c1c1e";
+    ctx.font = "700 44px -apple-system, Helvetica, Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("🛒 Market Listesi", W / 2, 50);
+    ctx.font = "500 26px -apple-system, Helvetica, Arial, sans-serif";
+    ctx.fillStyle = "#8e8e93";
+    const dates = [...new Set(items.map(i => i.date))];
+    const sub = dates.length === 1 ? fmtDate(dates[0]) : dates.map(d => { const x = new Date(d + "T00:00:00"); return x.getDate() + "/" + (x.getMonth() + 1); }).join("  ·  ");
+    ctx.fillText(sub, W / 2, 92);
+
+    // Sütun başlıkları
+    ctx.textAlign = "left";
+    ctx.font = "700 22px -apple-system, Helvetica, Arial, sans-serif";
+    ctx.fillStyle = "#8e8e93";
+    ctx.fillText("TALEP", PAD, headerH - 14);
+    ctx.fillText("MARKET", PAD + colW + 24, headerH - 14);
+    ctx.fillStyle = "#d1d1d6";
+    ctx.fillRect(PAD, headerH - 2, W - PAD * 2, 2);
+
+    let y = headerH;
+    rows.forEach(r => {
+      if (r.type === "date") {
+        ctx.fillStyle = "#eef4ff";
+        ctx.fillRect(PAD, y + 8, W - PAD * 2, r.h - 16);
+        ctx.fillStyle = "#007aff";
+        ctx.font = "700 26px -apple-system, Helvetica, Arial, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(r.label, W / 2, y + r.h / 2);
+        ctx.textAlign = "left";
+      } else {
+        ctx.font = FONT;
+        ctx.fillStyle = r.done ? "#8e8e93" : "#1c1c1e";
+        r.t.forEach((ln, i) => {
+          const ty = y + ROW_PAD + LH / 2 + i * LH;
+          ctx.fillText(ln, PAD, ty);
+          if (r.done) ctx.fillRect(PAD, ty, Math.min(ctx.measureText(ln).width, colW), 3);
+        });
+        r.m.forEach((ln, i) => ctx.fillText(ln, PAD + colW + 24, y + ROW_PAD + LH / 2 + i * LH));
+        ctx.fillStyle = "#f2f2f7";
+        ctx.fillRect(PAD, y + r.h - 1, W - PAD * 2, 2);
+      }
+      y += r.h;
+    });
+
+    return new Promise(res => c.toBlob(res, "image/png"));
+  }
+
+  document.getElementById("share-btn").addEventListener("click", async () => {
+    if (document.querySelector(".modal-overlay")) return;
+    if (currentVisible.length === 0) {
+      alert("Gönderilecek öğe yok");
+      return;
+    }
+
+    const blob = await buildListImage(currentVisible);
+    const url = URL.createObjectURL(blob);
+    const file = new File([blob], "market-listesi.png", { type: "image/png" });
+
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    const content = document.createElement("div");
+    content.className = "modal-content";
+    overlay.appendChild(content);
+
+    const title = document.createElement("div");
+    title.className = "modal-title";
+    title.textContent = "Liste görseli";
+    content.appendChild(title);
+
+    const img = document.createElement("img");
+    img.src = url;
+    img.style.cssText = "width:100%; border:1px solid #d1d1d6; border-radius:10px; margin-bottom:12px; display:block;";
+    content.appendChild(img);
+
+    function close() {
+      URL.revokeObjectURL(url);
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    }
+
+    const sendBtn = document.createElement("button");
+    sendBtn.type = "button";
+    sendBtn.className = "modal-save";
+    sendBtn.style.background = "#25d366";
+    sendBtn.textContent = "📱 Kişi Seç ve Gönder";
+    sendBtn.onclick = async () => {
+      // iOS paylaşım menüsü: WhatsApp'ı seç → kişi listesi açılır → kişiyi seç → gönder
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file] });
+          close();
+        } catch (e) {
+          // Kullanıcı menüyü kapattıysa (AbortError) sessiz kal
+          if (e.name !== "AbortError") alert("Paylaşım hatası: " + e.message);
+        }
+      } else {
+        alert("Bu tarayıcı görsel paylaşmayı desteklemiyor. Görsele uzun basıp 'Kaydet' veya 'Paylaş' seçebilirsin.");
+      }
+    };
+    content.appendChild(sendBtn);
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "modal-cancel";
+    cancelBtn.textContent = "Kapat";
+    cancelBtn.onclick = close;
+    content.appendChild(cancelBtn);
+
+    overlay.onclick = e => { if (e.target === overlay) close(); };
+    document.body.appendChild(overlay);
+  });
 
   // ========== RAPOR ==========
 
